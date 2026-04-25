@@ -1,0 +1,58 @@
+import type { User } from '@/types';
+
+export const MOCK_USERS: User[] = [
+  {
+    id: 'user-1',
+    name: 'Alex Chen',
+    email: 'alex.chen@company.com',
+    avatarUrl: null,
+    avatarColor: '#4f6ef7',
+    role: 'admin',
+    createdAt: '2024-01-01T00:00:00Z',
+  },
+  {
+    id: 'user-2',
+    name: 'Priya Sharma',
+    email: 'priya.sharma@company.com',
+    avatarUrl: null,
+    avatarColor: '#10b981',
+    role: 'member',
+    createdAt: '2024-01-15T00:00:00Z',
+  },
+  {
+    id: 'user-3',
+    name: 'Marcus Johnson',
+    email: 'marcus.j@company.com',
+    avatarUrl: null,
+    avatarColor: '#f59e0b',
+    role: 'member',
+    createdAt: '2024-02-01T00:00:00Z',
+  },
+  {
+    id: 'user-4',
+    name: 'Sofia Rodriguez',
+    email: 'sofia.r@company.com',
+    avatarUrl: null,
+    avatarColor: '#ec4899',
+    role: 'member',
+    createdAt: '2024-02-15T00:00:00Z',
+  },
+  {
+    id: 'user-5',
+    name: 'James Park',
+    email: 'james.park@company.com',
+    avatarUrl: null,
+    avatarColor: '#8b5cf6',
+    role: 'member',
+    createdAt: '2024-03-01T00:00:00Z',
+  },
+  {
+    id: 'user-6',
+    name: 'Lena Mueller',
+    email: 'lena.m@company.com',
+    avatarUrl: null,
+    avatarColor: '#ef4444',
+    role: 'guest',
+    createdAt: '2024-03-15T00:00:00Z',
+  },
+];

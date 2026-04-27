@@ -50,6 +50,7 @@ export type IssuePatch = Partial<
     | 'title'
     | 'description'
     | 'statusId'
+    | 'projectId'
     | 'priority'
     | 'assigneeIds'
     | 'labelIds'

@@ -36,6 +36,10 @@ export function WebSocketProvider({ projectId, children }: Props) {
     setStatus('connecting');
     wsClient.connect(pid);
 
+    const unsubStatus = wsClient.onStatusChange((s) => {
+      setStatus(s === 'reconnecting' ? 'connecting' : s);
+    });
+
     const unsubscribe = wsClient.subscribe((event: WebSocketEvent) => {
       handleEvent(event);
     });
@@ -67,6 +71,7 @@ export function WebSocketProvider({ projectId, children }: Props) {
     setTimeout(() => setStatus('connected'), 350);
 
     return () => {
+      unsubStatus();
       unsubscribe();
       wsClient.disconnect();
       setStatus('disconnected');

@@ -31,6 +31,16 @@ async function fetchWorkflow(id: string): Promise<Workflow> {
   return res.json();
 }
 
+async function patchWorkflow(id: string, patch: Partial<Workflow>): Promise<Workflow> {
+  const res = await fetch(`/api/workflows/${id}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(patch),
+  });
+  if (!res.ok) throw new Error('Failed to update workflow');
+  return res.json();
+}
+
 export function useProjects() {
   return useQuery({
     queryKey: QUERY_KEYS.projects(),
@@ -54,12 +64,13 @@ export function useProjectWorkflow(workflowId: string | null) {
   });
 }
 
-export function useUpdateProject() {
+/** Project-scoped update hook — pass projectId once, call mutate(patch) */
+export function useUpdateProject(projectId: string) {
   const qc = useQueryClient();
   const addToast = useUIStore((s) => s.addToast);
 
   return useMutation({
-    mutationFn: ({ id, patch }: { id: string; patch: ProjectPatch }) => patchProject(id, patch),
+    mutationFn: (patch: ProjectPatch) => patchProject(projectId, patch),
     onSuccess: (updated) => {
       qc.setQueryData(QUERY_KEYS.project(updated.id), updated);
       qc.invalidateQueries({ queryKey: QUERY_KEYS.projects() });
@@ -67,6 +78,23 @@ export function useUpdateProject() {
     },
     onError: () => {
       addToast({ type: 'error', title: 'Failed to update project' });
+    },
+  });
+}
+
+/** Workflow-scoped update hook — pass workflowId once, call mutate(patch) */
+export function useUpdateWorkflow(workflowId: string) {
+  const qc = useQueryClient();
+  const addToast = useUIStore((s) => s.addToast);
+
+  return useMutation({
+    mutationFn: (patch: Partial<Workflow>) => patchWorkflow(workflowId, patch),
+    onSuccess: (updated) => {
+      qc.setQueryData(QUERY_KEYS.workflow(updated.id), updated);
+      addToast({ type: 'success', title: 'Workflow saved' });
+    },
+    onError: () => {
+      addToast({ type: 'error', title: 'Failed to save workflow' });
     },
   });
 }

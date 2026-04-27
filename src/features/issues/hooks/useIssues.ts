@@ -111,24 +111,29 @@ export function useUpdateIssue(projectId: string) {
       patchIssue(issueId, patch),
     onMutate: async ({ issueId, patch }) => {
       await qc.cancelQueries({ queryKey: QUERY_KEYS.issues(projectId) });
-      const snapshot = qc.getQueryData<Issue[]>(QUERY_KEYS.issues(projectId));
+      await qc.cancelQueries({ queryKey: QUERY_KEYS.issue(issueId) });
+
+      const listSnapshot = qc.getQueryData<Issue[]>(QUERY_KEYS.issues(projectId));
+      const issueSnapshot = qc.getQueryData<Issue>(QUERY_KEYS.issue(issueId));
+      const now = new Date().toISOString();
 
       qc.setQueryData<Issue[]>(QUERY_KEYS.issues(projectId), (old) =>
-        old?.map((i) =>
-          i.id === issueId ? { ...i, ...patch, updatedAt: new Date().toISOString() } : i,
-        ),
+        old?.map((i) => i.id === issueId ? { ...i, ...patch, updatedAt: now } : i),
+      );
+      qc.setQueryData<Issue>(QUERY_KEYS.issue(issueId), (old) =>
+        old ? { ...old, ...patch, updatedAt: now } : old,
       );
 
-      return { snapshot };
+      return { listSnapshot, issueSnapshot };
     },
-    onError: (_err, _vars, ctx) => {
-      if (ctx?.snapshot) {
-        qc.setQueryData(QUERY_KEYS.issues(projectId), ctx.snapshot);
-      }
+    onError: (_err, { issueId }, ctx) => {
+      if (ctx?.listSnapshot) qc.setQueryData(QUERY_KEYS.issues(projectId), ctx.listSnapshot);
+      if (ctx?.issueSnapshot) qc.setQueryData(QUERY_KEYS.issue(issueId), ctx.issueSnapshot);
       addToast({ type: 'error', title: 'Update failed', message: 'Change rolled back.' });
     },
-    onSettled: () => {
+    onSettled: (_data, _err, { issueId }) => {
       qc.invalidateQueries({ queryKey: QUERY_KEYS.issues(projectId) });
+      qc.invalidateQueries({ queryKey: QUERY_KEYS.issue(issueId) });
     },
   });
 }
@@ -202,6 +207,35 @@ export function useBulkDeleteIssues(projectId: string) {
     },
     onSuccess: (_, issueIds) => {
       addToast({ type: 'success', title: `Deleted ${issueIds.length} issues` });
+    },
+  });
+}
+
+export function useMoveIssuesToProject(fromProjectId: string) {
+  const qc = useQueryClient();
+  const addToast = useUIStore((s) => s.addToast);
+
+  return useMutation({
+    mutationFn: ({ issueIds, toProjectId }: { issueIds: string[]; toProjectId: string }) =>
+      bulkUpdateIssues({ issueIds, patch: { projectId: toProjectId } as never }),
+    onMutate: async ({ issueIds }) => {
+      await qc.cancelQueries({ queryKey: QUERY_KEYS.issues(fromProjectId) });
+      const snapshot = qc.getQueryData<Issue[]>(QUERY_KEYS.issues(fromProjectId));
+      qc.setQueryData<Issue[]>(QUERY_KEYS.issues(fromProjectId), (old) =>
+        old?.filter((i) => !issueIds.includes(i.id)),
+      );
+      return { snapshot };
+    },
+    onError: (_err, _vars, ctx) => {
+      if (ctx?.snapshot) qc.setQueryData(QUERY_KEYS.issues(fromProjectId), ctx.snapshot);
+      addToast({ type: 'error', title: 'Move failed', message: 'Issues restored.' });
+    },
+    onSettled: (_data, _err, { toProjectId }) => {
+      qc.invalidateQueries({ queryKey: QUERY_KEYS.issues(fromProjectId) });
+      qc.invalidateQueries({ queryKey: QUERY_KEYS.issues(toProjectId) });
+    },
+    onSuccess: (_data, { issueIds }) => {
+      addToast({ type: 'success', title: `Moved ${issueIds.length} issue${issueIds.length !== 1 ? 's' : ''}` });
     },
   });
 }

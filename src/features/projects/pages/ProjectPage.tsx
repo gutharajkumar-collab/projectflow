@@ -1,4 +1,5 @@
 import { useEffect, useState, useMemo } from 'react';
+import { Plus, Settings } from 'lucide-react';
 import { useProject, useProjectWorkflow } from '../hooks/useProject';
 import { useIssues } from '@/features/issues/hooks/useIssues';
 import { useViews } from '@/features/views/hooks/useViews';
@@ -11,6 +12,9 @@ import { BoardLayout } from '@/features/issues/layouts/BoardLayout';
 import { TimelineLayout } from '@/features/issues/layouts/TimelineLayout';
 import { IssueDetailPanel } from '@/features/issues/components/IssueDetail';
 import { IssueCreateDialog } from '@/features/issues/components/IssueCreateDialog';
+import { ProjectSettings } from '../components/ProjectSettings';
+import { usePermissions } from '@/hooks/usePermissions';
+import { useKeyboard } from '@/hooks/useKeyboard';
 
 interface ProjectPageProps {
   projectId: string;
@@ -22,9 +26,25 @@ export function ProjectPage({ projectId }: ProjectPageProps) {
   const { data: views = [], isLoading: viewsLoading } = useViews(projectId);
   const { data: issues = [] } = useIssues(projectId);
 
-  const { activeViewId, selectView, activeIssueId, layoutOverride } = useUIStore();
+  const {
+    activeViewId,
+    selectView,
+    activeIssueId,
+    layoutOverride,
+    createIssueDialogOpen,
+    openCreateIssueDialog,
+    closeCreateIssueDialog,
+    projectSettingsOpen,
+    projectSettingsTab,
+    openProjectSettings,
+    closeProjectSettings,
+    setLayoutOverride,
+  } = useUIStore();
+
   const { initView, getDraft } = useViewConfigStore();
-  const [createDialogOpen, setCreateDialogOpen] = useState(false);
+  const { canCreateIssue, canManageWorkflow } = usePermissions(project ?? undefined);
+
+  const [settingsTab, setSettingsTab] = useState<'workflow' | 'fields' | 'members'>(projectSettingsTab);
 
   // Auto-select default view
   useEffect(() => {
@@ -39,6 +59,11 @@ export function ProjectPage({ projectId }: ProjectPageProps) {
     views.forEach((v) => initView(v));
   }, [views, initView]);
 
+  // Keep settings tab in sync with store
+  useEffect(() => {
+    setSettingsTab(projectSettingsTab);
+  }, [projectSettingsTab]);
+
   const activeView = useMemo(
     () => views.find((v) => v.id === activeViewId),
     [views, activeViewId],
@@ -50,6 +75,14 @@ export function ProjectPage({ projectId }: ProjectPageProps) {
   );
 
   const effectiveLayout = layoutOverride ?? draft?.layout ?? activeView?.layout ?? 'table';
+
+  // ── Keyboard shortcuts ──────────────────────────────────────────────────────
+  useKeyboard('c', () => {
+    if (canCreateIssue) openCreateIssueDialog();
+  });
+  useKeyboard('1', () => setLayoutOverride('table'));
+  useKeyboard('2', () => setLayoutOverride('board'));
+  useKeyboard('3', () => setLayoutOverride('timeline'));
 
   if (projectLoading || wfLoading || viewsLoading) {
     return (
@@ -73,6 +106,31 @@ export function ProjectPage({ projectId }: ProjectPageProps) {
         </span>
         <h1 className="text-sm font-semibold text-gray-900">{project.name}</h1>
         <span className="text-xs text-gray-400">{issues.filter((i) => !i.isInTriage).length} issues</span>
+
+        <div className="ml-auto flex items-center gap-1">
+          {/* Create issue button — hidden for guests */}
+          {canCreateIssue && (
+            <button
+              onClick={openCreateIssueDialog}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium bg-brand-600 text-white hover:bg-brand-700 transition-colors"
+              title="Create issue (C)"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              New Issue
+            </button>
+          )}
+
+          {/* Settings button — only for users who can manage */}
+          {canManageWorkflow && (
+            <button
+              onClick={() => openProjectSettings('workflow')}
+              className="p-1.5 rounded-md text-gray-400 hover:text-gray-600 hover:bg-gray-100 transition-colors"
+              title="Project Settings"
+            >
+              <Settings className="h-4 w-4" />
+            </button>
+          )}
+        </div>
       </div>
 
       {/* View tabs */}
@@ -120,10 +178,20 @@ export function ProjectPage({ projectId }: ProjectPageProps) {
 
       {/* Create issue dialog */}
       <IssueCreateDialog
-        open={createDialogOpen}
-        onClose={() => setCreateDialogOpen(false)}
+        open={createIssueDialogOpen}
+        onClose={closeCreateIssueDialog}
         project={project}
         workflow={workflow}
+      />
+
+      {/* Project settings */}
+      <ProjectSettings
+        open={projectSettingsOpen}
+        onClose={closeProjectSettings}
+        project={project}
+        workflow={workflow}
+        activeTab={settingsTab}
+        onTabChange={setSettingsTab}
       />
     </div>
   );

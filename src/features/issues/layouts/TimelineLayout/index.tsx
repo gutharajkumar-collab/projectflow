@@ -58,7 +58,7 @@ export function TimelineLayout({ issues, view, project, workflow }: TimelineLayo
   const [dragging, setDragging] = useState<{ issueId: string; type: 'move' | 'resize-start' | 'resize-end'; startX: number; origStart: Date | null; origEnd: Date | null } | null>(null);
 
   const handleBarMouseDown = useCallback(
-    (e: React.MouseEvent, issue: Issue, type: 'move' | 'resize-end') => {
+    (e: React.MouseEvent, issue: Issue, type: 'move' | 'resize-start' | 'resize-end') => {
       e.preventDefault();
       e.stopPropagation();
       setDragging({
@@ -86,7 +86,16 @@ export function TimelineLayout({ issues, view, project, workflow }: TimelineLayo
         updateIssue.mutate({ issueId: issue.id, patch: { startDate: newStart, dueDate: newEnd } });
       } else if (dragging.type === 'resize-end' && dragging.origEnd) {
         const newEnd = format(addDays(dragging.origEnd, dayDelta), 'yyyy-MM-dd');
-        updateIssue.mutate({ issueId: issue.id, patch: { dueDate: newEnd } });
+        // Keep at least 1 day duration
+        const minEnd = dragging.origStart ? dragging.origStart : dragging.origEnd;
+        const clampedEnd = newEnd >= format(minEnd, 'yyyy-MM-dd') ? newEnd : format(minEnd, 'yyyy-MM-dd');
+        updateIssue.mutate({ issueId: issue.id, patch: { dueDate: clampedEnd } });
+      } else if (dragging.type === 'resize-start' && dragging.origStart) {
+        const newStart = format(addDays(dragging.origStart, dayDelta), 'yyyy-MM-dd');
+        // Keep at least 1 day duration
+        const maxStart = dragging.origEnd ? dragging.origEnd : dragging.origStart;
+        const clampedStart = newStart <= format(maxStart, 'yyyy-MM-dd') ? newStart : format(maxStart, 'yyyy-MM-dd');
+        updateIssue.mutate({ issueId: issue.id, patch: { startDate: clampedStart } });
       }
     },
     [dragging, filteredIssues, updateIssue],
@@ -214,12 +223,18 @@ export function TimelineLayout({ issues, view, project, workflow }: TimelineLayo
                   style={{ left: barStart, width: barWidth, backgroundColor: color }}
                   onMouseDown={(e) => handleBarMouseDown(e, issue, 'move')}
                 >
+                  {/* Left resize handle */}
+                  <div
+                    className="absolute left-0 top-0 bottom-0 w-2 cursor-col-resize rounded-l-full hover:bg-black/20"
+                    onMouseDown={(e) => handleBarMouseDown(e, issue, 'resize-start')}
+                  />
+
                   {assignees[0] && (
                     <Avatar user={assignees[0]} size="xs" className="ring-1 ring-white/50 shrink-0" />
                   )}
                   <span className="truncate">{issue.title}</span>
 
-                  {/* Resize handle */}
+                  {/* Right resize handle */}
                   <div
                     className="absolute right-0 top-0 bottom-0 w-2 cursor-col-resize rounded-r-full hover:bg-black/20"
                     onMouseDown={(e) => handleBarMouseDown(e, issue, 'resize-end')}

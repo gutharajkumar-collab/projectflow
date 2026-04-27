@@ -17,6 +17,13 @@ interface UIState {
   // Issue panel
   activeIssueId: string | null;
 
+  // Create issue dialog
+  createIssueDialogOpen: boolean;
+
+  // Project settings
+  projectSettingsOpen: boolean;
+  projectSettingsTab: 'workflow' | 'fields' | 'members';
+
   // Command palette
   commandPaletteOpen: boolean;
 
@@ -38,6 +45,10 @@ interface UIState {
   closeIssueDetail: () => void;
   openCommandPalette: () => void;
   closeCommandPalette: () => void;
+  openCreateIssueDialog: () => void;
+  closeCreateIssueDialog: () => void;
+  openProjectSettings: (tab?: 'workflow' | 'fields' | 'members') => void;
+  closeProjectSettings: () => void;
   addToast: (toast: Omit<Toast, 'id'>) => void;
   removeToast: (id: string) => void;
   toggleDevTools: () => void;
@@ -48,6 +59,9 @@ export const useUIStore = create<UIState>()((set) => ({
   activeViewId: null,
   sidebarCollapsed: false,
   activeIssueId: null,
+  createIssueDialogOpen: false,
+  projectSettingsOpen: false,
+  projectSettingsTab: 'workflow',
   commandPaletteOpen: false,
   layoutOverride: null,
   toasts: [],
@@ -69,6 +83,15 @@ export const useUIStore = create<UIState>()((set) => ({
   openCommandPalette: () => set({ commandPaletteOpen: true }),
 
   closeCommandPalette: () => set({ commandPaletteOpen: false }),
+
+  openCreateIssueDialog: () => set({ createIssueDialogOpen: true, commandPaletteOpen: false }),
+
+  closeCreateIssueDialog: () => set({ createIssueDialogOpen: false }),
+
+  openProjectSettings: (tab = 'workflow') =>
+    set({ projectSettingsOpen: true, projectSettingsTab: tab }),
+
+  closeProjectSettings: () => set({ projectSettingsOpen: false }),
 
   addToast: (toast) =>
     set((s) => ({

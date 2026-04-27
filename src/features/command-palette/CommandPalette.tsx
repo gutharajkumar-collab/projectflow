@@ -2,7 +2,7 @@ import { useState, useCallback, useMemo, useRef, useEffect } from 'react';
 import { Command } from 'cmdk';
 import {
   Search, Plus, Table2, Kanban, GanttChartSquare,
-  Inbox, Hash,
+  Inbox, Hash, Settings, Workflow as WorkflowIcon, Sliders,
 } from 'lucide-react';
 import { useUIStore } from '@/store';
 import { useProjects } from '@/features/projects/hooks/useProject';
@@ -11,7 +11,15 @@ import { useKeyboard } from '@/hooks/useKeyboard';
 import type { LayoutType } from '@/types';
 
 export function CommandPalette() {
-  const { closeCommandPalette, selectedProjectId, selectProject, setLayoutOverride } = useUIStore();
+  const {
+    closeCommandPalette,
+    selectedProjectId,
+    selectProject,
+    setLayoutOverride,
+    openCreateIssueDialog,
+    openProjectSettings,
+  } = useUIStore();
+
   const { data: projects = [] } = useProjects();
   const { data: issues = [] } = useIssues(selectedProjectId);
   const [query, setQuery] = useState('');
@@ -47,6 +55,19 @@ export function CommandPalette() {
     [setLayoutOverride, closeCommandPalette],
   );
 
+  const handleCreateIssue = useCallback(() => {
+    openCreateIssueDialog();
+    closeCommandPalette();
+  }, [openCreateIssueDialog, closeCommandPalette]);
+
+  const handleOpenSettings = useCallback(
+    (tab: 'workflow' | 'fields' | 'members') => {
+      openProjectSettings(tab);
+      closeCommandPalette();
+    },
+    [openProjectSettings, closeCommandPalette],
+  );
+
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center pt-[15vh]" onClick={closeCommandPalette}>
       <div
@@ -69,7 +90,7 @@ export function CommandPalette() {
 
           <Command.List className="max-h-[420px] overflow-y-auto py-2 scrollbar-thin">
             <Command.Empty>
-              <p className="px-4 py-6 text-center text-sm text-gray-400">No results for "{query}"</p>
+              <p className="px-4 py-6 text-center text-sm text-gray-400">No results for &ldquo;{query}&rdquo;</p>
             </Command.Empty>
 
             {/* Issue search results */}
@@ -143,18 +164,14 @@ export function CommandPalette() {
               <Command.Group heading="Actions" className="px-2">
                 <Command.Item
                   value="create-issue"
-                  onSelect={() => {
-                    // Fire create dialog via UI store
-                    useUIStore.setState({ commandPaletteOpen: false });
-                    // Could trigger a different event; for now close
-                    closeCommandPalette();
-                  }}
+                  onSelect={handleCreateIssue}
                   className="flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm cursor-pointer aria-selected:bg-gray-100 transition-colors"
                 >
                   <Plus className="h-3.5 w-3.5 text-gray-400 shrink-0" />
                   <span className="text-gray-800">Create Issue</span>
                   <kbd className="ml-auto px-1.5 py-0.5 rounded bg-gray-100 text-[10px] text-gray-400">C</kbd>
                 </Command.Item>
+
                 <Command.Item
                   value="triage"
                   onSelect={() => { selectProject('__triage__'); closeCommandPalette(); }}
@@ -163,6 +180,37 @@ export function CommandPalette() {
                   <Inbox className="h-3.5 w-3.5 text-gray-400 shrink-0" />
                   <span className="text-gray-800">Go to Triage Inbox</span>
                 </Command.Item>
+
+                {selectedProjectId && (
+                  <>
+                    <Command.Item
+                      value="settings-workflow"
+                      onSelect={() => handleOpenSettings('workflow')}
+                      className="flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm cursor-pointer aria-selected:bg-gray-100 transition-colors"
+                    >
+                      <WorkflowIcon className="h-3.5 w-3.5 text-gray-400 shrink-0" />
+                      <span className="text-gray-800">Edit Workflow</span>
+                    </Command.Item>
+
+                    <Command.Item
+                      value="settings-fields"
+                      onSelect={() => handleOpenSettings('fields')}
+                      className="flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm cursor-pointer aria-selected:bg-gray-100 transition-colors"
+                    >
+                      <Sliders className="h-3.5 w-3.5 text-gray-400 shrink-0" />
+                      <span className="text-gray-800">Manage Custom Fields</span>
+                    </Command.Item>
+
+                    <Command.Item
+                      value="settings-members"
+                      onSelect={() => handleOpenSettings('members')}
+                      className="flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm cursor-pointer aria-selected:bg-gray-100 transition-colors"
+                    >
+                      <Settings className="h-3.5 w-3.5 text-gray-400 shrink-0" />
+                      <span className="text-gray-800">Project Members</span>
+                    </Command.Item>
+                  </>
+                )}
               </Command.Group>
             )}
           </Command.List>

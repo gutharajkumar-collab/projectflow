@@ -1,8 +1,9 @@
-import { X, Users, Tag, Repeat, Trash2 } from 'lucide-react';
+import { X, Users, Tag, Repeat, Trash2, RefreshCw, ArrowRightLeft } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import type { Project, Workflow } from '@/types';
-import { useBulkUpdateIssues, useBulkDeleteIssues } from '../hooks/useIssues';
+import { useBulkUpdateIssues, useBulkDeleteIssues, useMoveIssuesToProject } from '../hooks/useIssues';
 import { useSelectionStore } from '@/store';
+import { useProjects } from '@/features/projects/hooks/useProject';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -28,7 +29,10 @@ interface IssueBulkActionBarProps {
 export function IssueBulkActionBar({ issueIds, projectId, workflow, project, onClear }: IssueBulkActionBarProps) {
   const bulkUpdate = useBulkUpdateIssues(projectId);
   const bulkDelete = useBulkDeleteIssues(projectId);
+  const moveToProject = useMoveIssuesToProject(projectId);
   const clearSelection = useSelectionStore((s) => s.clearSelection);
+  const { data: allProjects = [] } = useProjects();
+  const otherProjects = allProjects.filter((p) => p.id !== projectId);
 
   const handleDelete = () => {
     if (!window.confirm(`Delete ${issueIds.length} issues? This cannot be undone.`)) return;
@@ -135,6 +139,67 @@ export function IssueBulkActionBar({ issueIds, projectId, workflow, project, onC
             ))}
           </DropdownMenuContent>
         </DropdownMenu>
+
+        {/* Cycle */}
+        {project.cycles && project.cycles.length > 0 && (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="sm" className="text-gray-300 hover:text-white hover:bg-gray-700">
+                <RefreshCw className="h-3.5 w-3.5" />
+                Cycle
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent>
+              <DropdownMenuLabel>Move to Cycle</DropdownMenuLabel>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                onClick={() => bulkUpdate.mutate({ issueIds, patch: { cycleId: null } }, { onSuccess: clearSelection })}
+              >
+                No Cycle
+              </DropdownMenuItem>
+              {project.cycles.map((cycle) => (
+                <DropdownMenuItem
+                  key={cycle.id}
+                  onClick={() => bulkUpdate.mutate({ issueIds, patch: { cycleId: cycle.id } }, { onSuccess: clearSelection })}
+                >
+                  {cycle.name}
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
+
+        {/* Move to project */}
+        {otherProjects.length > 0 && (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="sm" className="text-gray-300 hover:text-white hover:bg-gray-700">
+                <ArrowRightLeft className="h-3.5 w-3.5" />
+                Move to
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent>
+              <DropdownMenuLabel>Move to project</DropdownMenuLabel>
+              <DropdownMenuSeparator />
+              {otherProjects.map((p) => (
+                <DropdownMenuItem
+                  key={p.id}
+                  onClick={() =>
+                    moveToProject.mutate({ issueIds, toProjectId: p.id }, { onSuccess: clearSelection })
+                  }
+                >
+                  <span
+                    className="w-3.5 h-3.5 rounded-sm text-[8px] font-bold text-white flex items-center justify-center shrink-0"
+                    style={{ backgroundColor: p.iconColor }}
+                  >
+                    {p.identifier[0]}
+                  </span>
+                  {p.name}
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
 
         <div className="w-px h-4 bg-gray-700 mx-1" />
 

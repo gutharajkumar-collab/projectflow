@@ -19,7 +19,27 @@ export function Sidebar() {
       {/* Header */}
       <div className="flex items-center justify-between px-3 py-3 border-b border-gray-100">
         {!sidebarCollapsed && (
-          <span className="font-semibold text-sm text-gray-900 tracking-tight">ProjectFlow</span>
+          <button
+            onClick={() => selectProject(null)}
+            className="flex items-center gap-2 group rounded-md px-1 py-0.5 -ml-1 hover:bg-gray-100 transition-colors"
+            title="Go to home"
+          >
+            <div className="w-5 h-5 rounded bg-gradient-to-br from-blue-500 to-violet-600 flex items-center justify-center shrink-0">
+              <span className="text-white text-[9px] font-bold">P</span>
+            </div>
+            <span className="font-semibold text-sm text-gray-900 tracking-tight group-hover:text-blue-600 transition-colors">
+              ProjectFlow
+            </span>
+          </button>
+        )}
+        {sidebarCollapsed && (
+          <button
+            onClick={() => selectProject(null)}
+            className="w-6 h-6 rounded bg-gradient-to-br from-blue-500 to-violet-600 flex items-center justify-center mx-auto hover:opacity-90 transition-opacity"
+            title="Go to home"
+          >
+            <span className="text-white text-[9px] font-bold">P</span>
+          </button>
         )}
         <button
           onClick={toggleSidebar}

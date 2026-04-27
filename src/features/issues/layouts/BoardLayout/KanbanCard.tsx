@@ -8,6 +8,7 @@ import { Badge } from '@/components/ui/badge';
 import { MOCK_USERS } from '@/mocks/data/users';
 import { MOCK_LABELS } from '@/mocks/data/labels';
 import { Calendar, AlertTriangle } from 'lucide-react';
+import { useWebSocketStore } from '@/store';
 
 interface KanbanCardProps {
   issue: Issue;
@@ -21,6 +22,7 @@ export function KanbanCard({ issue, isDragging = false, onClick }: KanbanCardPro
   const { attributes, listeners, setNodeRef, transform, transition, isDragging: isSortableDragging } = useSortable({
     id: issue.id,
   });
+  const presence = useWebSocketStore((s) => s.presence);
 
   const style = {
     transform: CSS.Transform.toString(transform),
@@ -38,6 +40,12 @@ export function KanbanCard({ issue, isDragging = false, onClick }: KanbanCardPro
   const isBlocked = issue.relations.some((r) => r.type === 'blocked_by');
   const isOverdue = issue.dueDate && new Date(issue.dueDate) < new Date();
 
+  const editingUsers = Object.values(presence)
+    .filter((p) => p.editingIssueId === issue.id)
+    .map((p) => MOCK_USERS.find((u) => u.id === p.userId))
+    .filter(Boolean);
+  const isBeingEdited = editingUsers.length > 0;
+
   return (
     <div
       ref={setNodeRef}
@@ -46,12 +54,29 @@ export function KanbanCard({ issue, isDragging = false, onClick }: KanbanCardPro
       {...listeners}
       onClick={(e) => { e.stopPropagation(); onClick?.(); }}
       className={cn(
-        'group rounded-lg border border-gray-100 bg-white p-2.5 shadow-sm cursor-pointer',
+        'group rounded-lg border bg-white p-2.5 shadow-sm cursor-pointer',
         'hover:border-gray-200 hover:shadow-md transition-all',
         'select-none',
+        isBeingEdited ? 'border-blue-400 ring-1 ring-blue-300' : 'border-gray-100',
         (isDragging || isSortableDragging) && 'opacity-50 shadow-lg rotate-1',
       )}
     >
+      {/* Presence indicator */}
+      {isBeingEdited && (
+        <div className="flex items-center gap-1 mb-1.5">
+          <span className="relative flex h-2 w-2">
+            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-blue-400 opacity-75" />
+            <span className="relative inline-flex rounded-full h-2 w-2 bg-blue-500" />
+          </span>
+          <div className="flex -space-x-1">
+            {editingUsers.slice(0, 3).map((u) => u && (
+              <Avatar key={u.id} user={u} size="xs" className="ring-1 ring-white" />
+            ))}
+          </div>
+          <span className="text-[9px] text-blue-500 font-medium">editing</span>
+        </div>
+      )}
+
       {/* Labels */}
       {labels.length > 0 && (
         <div className="flex gap-1 flex-wrap mb-1.5">

@@ -1,4 +1,4 @@
-import { useMemo, useCallback, useState } from 'react';
+import { useMemo, useCallback, useState, useRef, useEffect } from 'react';
 import {
   useReactTable,
   getCoreRowModel,
@@ -19,6 +19,7 @@ import {
 import {
   SortableContext,
   verticalListSortingStrategy,
+  horizontalListSortingStrategy,
   useSortable,
   arrayMove,
 } from '@dnd-kit/sortable';
@@ -46,26 +47,52 @@ export function TableLayout({ issues, view, project, workflow }: TableLayoutProp
   const draft = useViewConfigStore((s) => s.getDraft(view.id)) ?? view;
   const [sorting, setSorting] = useState<SortingState>([]);
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
+
+  // Keyboard navigation state: [rowIndex, colIndex]
+  const [focusedCell, setFocusedCell] = useState<[number, number] | null>(null);
+  const tbodyRef = useRef<HTMLTableSectionElement>(null);
+
   const updateIssue = useUpdateIssue(project.id);
   const reorderIssues = useReorderIssues(project.id);
   const { selectedIds, toggleItem, selectAll, clearSelection } = useSelectionStore();
   const openIssueDetail = useUIStore((s) => s.openIssueDetail);
   const presence = useWebSocketStore((s) => s.presence);
+  const { setColumns } = useViewConfigStore();
 
-  // Apply filters and sort from the draft view config
+  // Ordered list of reorderable column IDs (excludes fixed drag/select columns)
+  const draggableColIds = useMemo(
+    () => draft.columns.filter((c) => c.visible).sort((a, b) => a.order - b.order).map((c) => c.id),
+    [draft.columns],
+  );
+
+  const handleHeaderDragEnd = useCallback(
+    (event: DragEndEvent) => {
+      const { active, over } = event;
+      if (!over || active.id === over.id) return;
+      const oldIdx = draggableColIds.indexOf(active.id as string);
+      const newIdx = draggableColIds.indexOf(over.id as string);
+      if (oldIdx === -1 || newIdx === -1) return;
+      const reordered = arrayMove(draggableColIds, oldIdx, newIdx);
+      const updatedCols = draft.columns.map((c) => ({
+        ...c,
+        order: reordered.includes(c.id) ? reordered.indexOf(c.id) : c.order,
+      }));
+      setColumns(view.id, updatedCols);
+    },
+    [draggableColIds, draft.columns, setColumns, view.id],
+  );
+
   const filteredIssues = useMemo(() => {
     const filtered = applyFilters(issues, draft.filters);
     const sorted = draft.sort.length > 0 ? applySort(filtered, draft.sort) : filtered;
     return sorted;
   }, [issues, draft.filters, draft.sort]);
 
-  // Top-level issues (no parent)
   const rootIssues = useMemo(
     () => filteredIssues.filter((i) => !i.parentId),
     [filteredIssues],
   );
 
-  // Sub-issues map
   const subIssueMap = useMemo(() => {
     const map = new Map<string, Issue[]>();
     filteredIssues
@@ -78,7 +105,6 @@ export function TableLayout({ issues, view, project, workflow }: TableLayoutProp
     return map;
   }, [filteredIssues]);
 
-  // Flatten visible issues (root + expanded children)
   const flatIssues = useMemo(() => {
     const result: Issue[] = [];
     for (const issue of rootIssues) {
@@ -102,7 +128,11 @@ export function TableLayout({ issues, view, project, workflow }: TableLayoutProp
 
   const handleEdit = useCallback(
     (issueId: string, field: string, value: unknown) => {
-      updateIssue.mutate({ issueId, patch: { [field]: value } as never });
+      if (field === 'customFields') {
+        updateIssue.mutate({ issueId, patch: { customFields: value as Record<string, import('@/types').CustomFieldValue> } });
+      } else {
+        updateIssue.mutate({ issueId, patch: { [field]: value } as never });
+      }
     },
     [updateIssue],
   );
@@ -123,6 +153,7 @@ export function TableLayout({ issues, view, project, workflow }: TableLayoutProp
   );
 
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 8 } }));
+  const headerSensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
 
   const table = useReactTable({
     data: flatIssues,
@@ -149,16 +180,83 @@ export function TableLayout({ issues, view, project, workflow }: TableLayoutProp
     (event: DragEndEvent) => {
       const { active, over } = event;
       if (!over || active.id === over.id) return;
-
       const oldIndex = flatIssues.findIndex((i) => i.id === active.id);
       const newIndex = flatIssues.findIndex((i) => i.id === over.id);
       if (oldIndex === -1 || newIndex === -1) return;
-
       const reordered = arrayMove(flatIssues, oldIndex, newIndex);
       reorderIssues.mutate(reordered.map((i) => i.id));
     },
     [flatIssues, reorderIssues],
   );
+
+  // ── Keyboard navigation ─────────────────────────────────────────────────────
+  const rows = table.getRowModel().rows;
+  // Editable column indices (skip drag=0 and select=1)
+  const editableColStart = 2;
+
+  const handleTableKeyDown = useCallback(
+    (e: React.KeyboardEvent<HTMLTableSectionElement>) => {
+      if (!focusedCell) return;
+      const [row, col] = focusedCell;
+      const numRows = rows.length;
+      const numCols = columns.length;
+
+      switch (e.key) {
+        case 'ArrowDown':
+          e.preventDefault();
+          setFocusedCell([Math.min(row + 1, numRows - 1), col]);
+          break;
+        case 'ArrowUp':
+          e.preventDefault();
+          setFocusedCell([Math.max(row - 1, 0), col]);
+          break;
+        case 'ArrowRight':
+          e.preventDefault();
+          setFocusedCell([row, Math.min(col + 1, numCols - 1)]);
+          break;
+        case 'ArrowLeft':
+          e.preventDefault();
+          setFocusedCell([row, Math.max(col - 1, editableColStart)]);
+          break;
+        case 'Tab':
+          e.preventDefault();
+          if (e.shiftKey) {
+            if (col > editableColStart) setFocusedCell([row, col - 1]);
+            else if (row > 0) setFocusedCell([row - 1, numCols - 1]);
+          } else {
+            if (col < numCols - 1) setFocusedCell([row, col + 1]);
+            else if (row < numRows - 1) setFocusedCell([row + 1, editableColStart]);
+          }
+          break;
+        case 'Enter':
+          e.preventDefault();
+          if (rows[row]) openIssueDetail(rows[row].original.id);
+          break;
+        case 'Escape':
+          setFocusedCell(null);
+          break;
+        case ' ':
+          if (rows[row]) {
+            e.preventDefault();
+            toggleItem(rows[row].original.id);
+          }
+          break;
+      }
+    },
+    [focusedCell, rows, columns.length, openIssueDetail, toggleItem, editableColStart],
+  );
+
+  // Focus the DOM cell when focusedCell changes
+  useEffect(() => {
+    if (!focusedCell || !tbodyRef.current) return;
+    const [rowIdx, colIdx] = focusedCell;
+    const trs = tbodyRef.current.querySelectorAll('tr');
+    const tr = trs[rowIdx];
+    if (!tr) return;
+    const tds = tr.querySelectorAll('td');
+    const td = tds[colIdx] as HTMLElement | undefined;
+    if (td) td.focus({ preventScroll: false });
+  }, [focusedCell]);
 
   return (
     <div className="flex flex-col h-full overflow-hidden">
@@ -166,37 +264,45 @@ export function TableLayout({ issues, view, project, workflow }: TableLayoutProp
         <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
           <SortableContext items={flatIssues.map((i) => i.id)} strategy={verticalListSortingStrategy}>
             <table className="w-full border-collapse text-sm table-fixed" style={{ minWidth: 800 }}>
-              <thead className="sticky top-0 z-10 bg-white">
-                {table.getHeaderGroups().map((hg) => (
-                  <tr key={hg.id} className="border-b border-gray-100">
-                    {hg.headers.map((header) => (
-                      <th
-                        key={header.id}
-                        className="relative px-2 py-2 text-left text-xs font-semibold text-gray-500 select-none border-r border-gray-100 last:border-r-0"
-                        style={{ width: header.column.getSize() }}
-                      >
-                        {header.isPlaceholder ? null : flexRender(header.column.columnDef.header, header.getContext())}
-                        {header.column.getCanResize() && (
-                          <div
-                            onMouseDown={header.getResizeHandler()}
-                            onTouchStart={header.getResizeHandler()}
-                            className="absolute right-0 top-0 h-full w-1 cursor-col-resize hover:bg-brand-400 transition-colors"
-                          />
-                        )}
-                      </th>
+              <DndContext sensors={headerSensors} collisionDetection={closestCenter} onDragEnd={handleHeaderDragEnd}>
+                <SortableContext items={draggableColIds} strategy={horizontalListSortingStrategy}>
+                  <thead className="sticky top-0 z-10 bg-white">
+                    {table.getHeaderGroups().map((hg) => (
+                      <tr key={hg.id} className="border-b border-gray-100">
+                        {hg.headers.map((header) => {
+                          const isDraggable = draggableColIds.includes(header.id);
+                          return isDraggable ? (
+                            <SortableHeaderCell key={header.id} header={header} />
+                          ) : (
+                            <th
+                              key={header.id}
+                              className="relative px-2 py-2 text-left text-xs font-semibold text-gray-500 select-none border-r border-gray-100 last:border-r-0"
+                              style={{ width: header.column.getSize() }}
+                            >
+                              {header.isPlaceholder ? null : flexRender(header.column.columnDef.header, header.getContext())}
+                            </th>
+                          );
+                        })}
+                      </tr>
                     ))}
-                  </tr>
-                ))}
-              </thead>
-              <tbody>
-                {table.getRowModel().rows.map((row) => (
+                  </thead>
+                </SortableContext>
+              </DndContext>
+              <tbody
+                ref={tbodyRef}
+                onKeyDown={handleTableKeyDown}
+              >
+                {rows.map((row, rowIdx) => (
                   <SortableRow
                     key={row.id}
                     row={row}
+                    rowIdx={rowIdx}
                     isSelected={selectedIds.has(row.original.id)}
                     isChild={!!row.original.parentId}
+                    focusedColIdx={focusedCell?.[0] === rowIdx ? focusedCell[1] : null}
                     onRowClick={() => openIssueDetail(row.original.id)}
                     onToggleSelect={(e) => { e.stopPropagation(); toggleItem(row.original.id); }}
+                    onCellFocus={(colIdx) => setFocusedCell([rowIdx, colIdx])}
                   />
                 ))}
               </tbody>
@@ -227,16 +333,22 @@ export function TableLayout({ issues, view, project, workflow }: TableLayoutProp
 
 function SortableRow({
   row,
+  rowIdx,
   isSelected,
   isChild,
+  focusedColIdx,
   onRowClick,
   onToggleSelect,
+  onCellFocus,
 }: {
   row: { id: string; original: Issue; getVisibleCells: () => { id: string; column: { columnDef: ColumnDef<Issue> }; getContext: () => unknown }[] };
+  rowIdx: number;
   isSelected: boolean;
   isChild: boolean;
+  focusedColIdx: number | null;
   onRowClick: () => void;
   onToggleSelect: (e: React.MouseEvent) => void;
+  onCellFocus: (colIdx: number) => void;
 }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: row.original.id,
@@ -261,12 +373,18 @@ function SortableRow({
         isChild && 'bg-gray-50/40',
       )}
     >
-      {(row as unknown as { getVisibleCells: () => Array<{ id: string; column: { columnDef: ColumnDef<Issue> & { meta?: { isSelect?: boolean; isDragHandle?: boolean } } }; getContext: () => unknown }> }).getVisibleCells().map((cell) => {
+      {(row as unknown as { getVisibleCells: () => Array<{ id: string; column: { columnDef: ColumnDef<Issue> & { meta?: { isSelect?: boolean; isDragHandle?: boolean } } }; getContext: () => unknown }> }).getVisibleCells().map((cell, colIdx) => {
         const meta = cell.column.columnDef.meta as { isSelect?: boolean; isDragHandle?: boolean } | undefined;
+        const isFocused = focusedColIdx === colIdx;
         return (
           <td
             key={cell.id}
-            className="px-2 py-1.5 text-xs text-gray-700 border-r border-gray-100 last:border-r-0 overflow-hidden"
+            tabIndex={0}
+            onFocus={() => onCellFocus(colIdx)}
+            className={cn(
+              'px-2 py-1.5 text-xs text-gray-700 border-r border-gray-100 last:border-r-0 overflow-hidden outline-none',
+              isFocused && 'ring-1 ring-inset ring-brand-400 bg-brand-50/30',
+            )}
             onClick={meta?.isSelect ? onToggleSelect : undefined}
           >
             {meta?.isDragHandle ? (
@@ -284,5 +402,42 @@ function SortableRow({
         );
       })}
     </tr>
+  );
+}
+
+// ── Sortable column header ────────────────────────────────────────────────────
+
+function SortableHeaderCell({ header }: { header: { id: string; column: { getSize: () => number; getCanResize: () => boolean; getIsResizing: () => boolean; columnDef: { header: unknown }; getResizeHandler: () => (e: unknown) => void }; isPlaceholder: boolean; getContext: () => unknown } }) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: header.id });
+
+  const style: React.CSSProperties = {
+    transform: CSS.Transform.toString(transform),
+    transition,
+    width: header.column.getSize(),
+    opacity: isDragging ? 0.6 : 1,
+    cursor: isDragging ? 'grabbing' : 'grab',
+    zIndex: isDragging ? 10 : undefined,
+  };
+
+  return (
+    <th
+      ref={setNodeRef}
+      style={style}
+      {...attributes}
+      {...listeners}
+      className="relative px-2 py-2 text-left text-xs font-semibold text-gray-500 select-none border-r border-gray-100 last:border-r-0 bg-white"
+    >
+      {header.isPlaceholder ? null : flexRender(header.column.columnDef.header as import('@tanstack/react-table').ColumnDef<Issue>['header'], header.getContext() as import('@tanstack/react-table').HeaderContext<Issue, unknown>)}
+      {header.column.getCanResize() && (
+        <div
+          onMouseDown={(e) => { e.stopPropagation(); header.column.getResizeHandler()(e); }}
+          onTouchStart={(e) => { e.stopPropagation(); header.column.getResizeHandler()(e); }}
+          className={cn(
+            'absolute right-0 top-0 h-full w-1 cursor-col-resize transition-colors',
+            header.column.getIsResizing() ? 'bg-brand-600' : 'hover:bg-brand-400',
+          )}
+        />
+      )}
+    </th>
   );
 }
